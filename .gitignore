@@ -1,0 +1,41 @@
+# Compiled objects and libraries
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.la
+*.lo
+
+# Executables and debug symbols
+*.out
+*.exe
+*.elf
+*.bin
+*.dSYM/
+
+# Build output
+/build/
+/cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+
+# Dependency and generated files
+*.d
+*.gcda
+*.gcno
+*.gcov
+
+# Core dumps
+core
+core.*
+
+# Editor and OS files
+*~
+*.swp
+*.swo
+.vscode/
+.idea/
+.DS_Store
