@@ -9,6 +9,7 @@ typedef struct thread_node {
 
 static thread_node *g_head;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_empty_cond = PTHREAD_COND_INITIALIZER;
 
 void thread_list_add(pthread_t tid)
 {
@@ -38,6 +39,8 @@ void thread_list_remove(pthread_t tid)
         }
         p = &(*p)->next;
     }
+    if (g_head == NULL)
+        pthread_cond_broadcast(&g_empty_cond);
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -52,39 +55,10 @@ size_t thread_list_count(void)
     return n;
 }
 
-size_t thread_list_join_all(void)
+void thread_list_wait_empty(void)
 {
     pthread_mutex_lock(&g_lock);
-    size_t n = 0;
-
-    for (thread_node *p = g_head; p; p = p->next)
-        n++;
-    pthread_t *tids = NULL;
-
-    if (n > 0) {
-        tids = malloc(n * sizeof(*tids));
-        if (tids) {
-            size_t i = 0;
-
-            while (g_head) {
-                thread_node *dead = g_head;
-
-                if (i < n)
-                    tids[i++] = dead->tid;
-                g_head = dead->next;
-                free(dead);
-            }
-        }
-    }
+    while (g_head != NULL)
+        pthread_cond_wait(&g_empty_cond, &g_lock);
     pthread_mutex_unlock(&g_lock);
-    if (!tids)
-        return 0;
-    size_t joined = 0;
-
-    for (size_t i = 0; i < n; i++) {
-        if (pthread_join(tids[i], NULL) == 0)
-            joined++;
-    }
-    free(tids);
-    return joined;
 }

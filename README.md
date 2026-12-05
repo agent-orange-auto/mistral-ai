@@ -19,9 +19,19 @@ default `server.ini`). Sections are prefixed to keys, so:
 ```ini
 [server]
 port = 8080
+bind_address = 127.0.0.1
+max_connections = 64
+connection_timeout = 30
 ```
 
 is read as `server.port`. Lines starting with `#` or `;` are comments.
+
+| key | meaning | default | constraints |
+|---|---|---|---|
+| `server.port` | TCP port to listen on | required | 1–65535 |
+| `server.bind_address` | IPv4 address to bind | `127.0.0.1` | valid IPv4 |
+| `server.max_connections` | max concurrent connections | `64` | ≥ 1; extra connections are rejected |
+| `server.connection_timeout` | socket send/recv timeout in seconds | `30` | 0–86400; `0` disables |
 
 ## Build and test
 

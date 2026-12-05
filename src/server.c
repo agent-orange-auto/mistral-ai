@@ -11,6 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 typedef struct {
@@ -38,6 +40,7 @@ static void install_signal_handlers(void)
     sa.sa_flags = 0;
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
+    signal(SIGPIPE, SIG_IGN);
 }
 
 static void *handle_connection(void *arg)
@@ -58,6 +61,16 @@ static void *handle_connection(void *arg)
     return NULL;
 }
 
+static void apply_connection_timeouts(int client_fd, int timeout_sec)
+{
+    struct timeval tv;
+
+    tv.tv_sec = timeout_sec;
+    tv.tv_usec = 0;
+    setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(client_fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+}
+
 static void spawn_connection_thread(int client_fd)
 {
     connection_task *task = malloc(sizeof(*task));
@@ -75,11 +88,20 @@ static void spawn_connection_thread(int client_fd)
         free(task);
         return;
     }
-    pthread_detach(tid);
     thread_list_add(tid);
+    pthread_detach(tid);
 }
 
-int server_run(const char *port)
+static void sleep_ms(long ms)
+{
+    struct timespec ts;
+
+    ts.tv_sec = ms / 1000;
+    ts.tv_nsec = (ms % 1000) * 1000000L;
+    nanosleep(&ts, NULL);
+}
+
+int server_run(const server_options *opts)
 {
     int server_fd = socket(AF_INET, SOCK_STREAM, 0);
 
@@ -94,8 +116,8 @@ int server_run(const char *port)
 
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    addr.sin_port = htons((uint16_t)atoi(port));
+    addr.sin_addr = opts->bind_addr;
+    addr.sin_port = htons(opts->port);
     if (bind(server_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
         perror("bind");
         close(server_fd);
@@ -108,6 +130,7 @@ int server_run(const char *port)
     }
     g_listen_fd = server_fd;
     install_signal_handlers();
+    long backoff_ms = 100;
     while (g_running) {
         int client_fd = accept(server_fd, NULL, NULL);
 
@@ -117,15 +140,27 @@ int server_run(const char *port)
             if (errno == EBADF || errno == EINVAL)
                 break;
             perror("accept");
+            sleep_ms(backoff_ms);
+            if (backoff_ms < 2000)
+                backoff_ms *= 2;
             continue;
         }
+        backoff_ms = 100;
+        if (thread_list_count() >= (size_t)opts->max_connections) {
+            fprintf(stderr,
+                    "rejecting connection: too many active connections\n");
+            close(client_fd);
+            continue;
+        }
+        if (opts->connection_timeout_sec > 0)
+            apply_connection_timeouts(client_fd, opts->connection_timeout_sec);
         spawn_connection_thread(client_fd);
     }
     size_t active = thread_list_count();
 
     if (active > 0)
         printf("Waiting for %zu connection thread(s)\n", active);
-    thread_list_join_all();
+    thread_list_wait_empty();
     if (g_listen_fd >= 0) {
         close(g_listen_fd);
         g_listen_fd = -1;
