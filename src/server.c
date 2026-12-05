@@ -1,5 +1,7 @@
 #include "server.h"
 
+#include "thread_list.h"
+
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
@@ -51,6 +53,8 @@ static void *handle_connection(void *arg)
     fflush(stdout);
     close(task->fd);
     free(task);
+    thread_list_remove(pthread_self());
+    pthread_detach(pthread_self());
     return NULL;
 }
 
@@ -72,6 +76,7 @@ static void spawn_connection_thread(int client_fd)
         return;
     }
     pthread_detach(tid);
+    thread_list_add(tid);
 }
 
 int server_run(const char *port)
@@ -116,6 +121,11 @@ int server_run(const char *port)
         }
         spawn_connection_thread(client_fd);
     }
+    size_t active = thread_list_count();
+
+    if (active > 0)
+        printf("Waiting for %zu connection thread(s)\n", active);
+    thread_list_join_all();
     if (g_listen_fd >= 0) {
         close(g_listen_fd);
         g_listen_fd = -1;
