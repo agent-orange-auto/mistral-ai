@@ -1,5 +1,7 @@
 #include "server.h"
 
+#include "log.h"
+#include "stats.h"
 #include "thread_list.h"
 
 #include <arpa/inet.h>
@@ -52,10 +54,11 @@ static void *handle_connection(void *arg)
 
     if (getpeername(task->fd, (struct sockaddr *)&peer, &len) == 0)
         inet_ntop(AF_INET, &peer.sin_addr, host, sizeof(host));
-    printf("Connection from %s:%d\n", host, ntohs(peer.sin_port));
-    fflush(stdout);
+    log_message(LOG_INFO, "connection from %s:%d", host,
+                ntohs(peer.sin_port));
     close(task->fd);
     free(task);
+    stats_dec_active();
     thread_list_remove(pthread_self());
     pthread_detach(pthread_self());
     return NULL;
@@ -76,6 +79,7 @@ static void spawn_connection_thread(int client_fd)
     connection_task *task = malloc(sizeof(*task));
 
     if (!task) {
+        log_errno(LOG_ERROR, "connection task allocation failed");
         close(client_fd);
         return;
     }
@@ -83,13 +87,14 @@ static void spawn_connection_thread(int client_fd)
     pthread_t tid;
 
     if (pthread_create(&tid, NULL, handle_connection, task) != 0) {
-        perror("pthread_create");
+        log_errno(LOG_ERROR, "pthread_create");
         close(client_fd);
         free(task);
         return;
     }
     thread_list_add(tid);
     pthread_detach(tid);
+    stats_inc_active();
 }
 
 static void sleep_ms(long ms)
@@ -106,7 +111,7 @@ int server_run(const server_options *opts)
     int server_fd = socket(AF_INET, SOCK_STREAM, 0);
 
     if (server_fd < 0) {
-        perror("socket");
+        log_errno(LOG_ERROR, "socket");
         return -1;
     }
     int yes = 1;
@@ -119,12 +124,12 @@ int server_run(const server_options *opts)
     addr.sin_addr = opts->bind_addr;
     addr.sin_port = htons(opts->port);
     if (bind(server_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
-        perror("bind");
+        log_errno(LOG_ERROR, "bind");
         close(server_fd);
         return -1;
     }
     if (listen(server_fd, 16) < 0) {
-        perror("listen");
+        log_errno(LOG_ERROR, "listen");
         close(server_fd);
         return -1;
     }
@@ -139,16 +144,20 @@ int server_run(const server_options *opts)
         if (client_fd < 0) {
             if (errno == EBADF || errno == EINVAL)
                 break;
-            perror("accept");
+            stats_inc_accept_errors();
+            log_errno(LOG_ERROR, "accept");
             sleep_ms(backoff_ms);
             if (backoff_ms < 2000)
                 backoff_ms *= 2;
             continue;
         }
         backoff_ms = 100;
+        stats_inc_accepted();
         if (thread_list_count() >= (size_t)opts->max_connections) {
-            fprintf(stderr,
-                    "rejecting connection: too many active connections\n");
+            stats_inc_rejected();
+            log_message(LOG_WARN,
+                        "connection rejected: max_connections=%d reached",
+                        opts->max_connections);
             close(client_fd);
             continue;
         }
@@ -159,13 +168,13 @@ int server_run(const server_options *opts)
     size_t active = thread_list_count();
 
     if (active > 0)
-        printf("Waiting for %zu connection thread(s)\n", active);
+        log_message(LOG_INFO, "waiting for %zu connection thread(s)", active);
     thread_list_wait_empty();
     if (g_listen_fd >= 0) {
         close(g_listen_fd);
         g_listen_fd = -1;
     }
-    printf("Shutting down\n");
-    fflush(stdout);
+    stats_log_summary();
+    log_message(LOG_INFO, "shutting down");
     return 0;
 }

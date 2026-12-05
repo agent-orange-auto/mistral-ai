@@ -6,13 +6,18 @@ LDLIBS  ?= -pthread
 
 BUILD_DIR := build
 
-APP_SRCS := src/main.c src/config.c src/server.c src/thread_list.c src/greeter.c
+APP_SRCS := src/main.c src/config.c src/server.c src/thread_list.c src/log.c \
+            src/stats.c src/greeter.c
 greeter_SRCS := src/greeter.c
 config_SRCS := src/config.c
 thread_list_SRCS := src/thread_list.c
+log_SRCS := src/log.c
+stats_SRCS := src/stats.c src/log.c
 
 APP_BIN := $(BUILD_DIR)/app
-TEST_BINS := $(BUILD_DIR)/test_greeter $(BUILD_DIR)/test_config $(BUILD_DIR)/test_thread_list
+TEST_BINS := $(BUILD_DIR)/test_greeter $(BUILD_DIR)/test_config \
+             $(BUILD_DIR)/test_thread_list $(BUILD_DIR)/test_log \
+             $(BUILD_DIR)/test_stats
 
 .PHONY: all test clean
 
