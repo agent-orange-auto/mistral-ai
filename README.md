@@ -67,5 +67,31 @@ handed to its own detached thread, which currently prints a
 `Connection from <ip>:<port>` message and closes the socket.
 
 Pressing Ctrl-C (SIGINT) or sending SIGTERM stops the accept loop,
-closes the listening socket, prints `Shutting down`, and exits with
-status 0.
+waits for in-flight connection threads, logs a metrics summary,
+and exits with status 0.
+
+## Backlog
+
+Hardening work that is planned but not implemented yet:
+
+- **Build hardening flags** — `-fstack-protector-strong`,
+  `-D_FORTIFY_SOURCE=2`, RELRO (`-Wl,-z,relro,-z,now`), and explicit PIE
+  are not enabled in the default build.
+- **Sanitizers and static analysis in CI** — no ASan/UBSan/TSan build or
+  `cppcheck`/`clang-tidy` run; the threading code in particular deserves
+  a TSan pass.
+- **Fuzzing the INI parser** — the parser handles untrusted input but
+  has no libFuzzer/AFL target.
+- **IPv6 support** — the listener is IPv4-only; dual-stack via
+  `getaddrinfo` with `AI_PASSIVE` is not implemented.
+- **TLS** — connections are plaintext; no certificate handling or
+  encrypted transport.
+- **Server integration tests in CI** — CI builds and unit-tests but
+  never starts the server or connects to it; the shutdown and
+  rejection paths are only verified manually.
+- **Config file permission checks in tests** — the regular-file and
+  write-permission checks are not covered by automated tests.
+- **Config reload (SIGHUP)** — changing settings requires a restart.
+- **License and versioning** — no LICENSE file, no version tags.
+- **Signed commits** — recent commits are unsigned; consider enforcing
+  commit signatures on `main`.
