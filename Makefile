@@ -2,14 +2,16 @@ CC      ?= gcc
 CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror
 CPPFLAGS += -Iinclude
 LDFLAGS ?=
+LDLIBS  ?= -pthread
 
 BUILD_DIR := build
 
-APP_SRCS := src/main.c src/greeter.c
-TEST_SRCS := tests/test_greeter.c src/greeter.c
+APP_SRCS := src/main.c src/config.c src/server.c src/greeter.c
+greeter_SRCS := src/greeter.c
+config_SRCS := src/config.c
 
 APP_BIN := $(BUILD_DIR)/app
-TEST_BIN := $(BUILD_DIR)/test_greeter
+TEST_BINS := $(BUILD_DIR)/test_greeter $(BUILD_DIR)/test_config
 
 .PHONY: all test clean
 
@@ -18,14 +20,14 @@ all: $(APP_BIN)
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
-$(APP_BIN): $(APP_SRCS) include/greeter.h | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(CPPFLAGS) $(APP_SRCS) -o $@ $(LDFLAGS)
+$(APP_BIN): $(APP_SRCS) $(wildcard include/*.h) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(APP_SRCS) -o $@ $(LDFLAGS) $(LDLIBS)
 
-$(TEST_BIN): $(TEST_SRCS) include/greeter.h tests/test_framework.h | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(CPPFLAGS) $(TEST_SRCS) -o $@ $(LDFLAGS)
+$(BUILD_DIR)/test_%: tests/test_%.c $(wildcard include/*.h) tests/test_framework.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $($*_SRCS) -o $@ $(LDFLAGS) $(LDLIBS)
 
-test: $(TEST_BIN)
-	./$(TEST_BIN)
+test: $(TEST_BINS)
+	@for bin in $(TEST_BINS); do ./$$bin || exit 1; done
 
 clean:
 	rm -rf $(BUILD_DIR)

@@ -5,8 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern int test_count;
-extern int test_failures;
+static int test_count;
+static int test_failures;
 
 #define RUN_TEST(fn)                                                        \
     do {                                                                    \

@@ -2,9 +2,6 @@
 
 #include "greeter.h"
 
-int test_count;
-int test_failures;
-
 static int test_greet_default(void)
 {
     TEST_ASSERT_STR_EQ("Hello, world!", greet(NULL));
