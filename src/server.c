@@ -1,8 +1,10 @@
 #include "server.h"
 
 #include <arpa/inet.h>
+#include <errno.h>
 #include <netinet/in.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +14,29 @@
 typedef struct {
     int fd;
 } connection_task;
+
+static volatile sig_atomic_t g_running = 1;
+static int g_listen_fd = -1;
+
+static void handle_signal(int sig)
+{
+    (void)sig;
+    g_running = 0;
+    if (g_listen_fd >= 0)
+        close(g_listen_fd);
+}
+
+static void install_signal_handlers(void)
+{
+    struct sigaction sa;
+
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = handle_signal;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGTERM, &sa, NULL);
+}
 
 static void *handle_connection(void *arg)
 {
@@ -27,6 +52,26 @@ static void *handle_connection(void *arg)
     close(task->fd);
     free(task);
     return NULL;
+}
+
+static void spawn_connection_thread(int client_fd)
+{
+    connection_task *task = malloc(sizeof(*task));
+
+    if (!task) {
+        close(client_fd);
+        return;
+    }
+    task->fd = client_fd;
+    pthread_t tid;
+
+    if (pthread_create(&tid, NULL, handle_connection, task) != 0) {
+        perror("pthread_create");
+        close(client_fd);
+        free(task);
+        return;
+    }
+    pthread_detach(tid);
 }
 
 int server_run(const char *port)
@@ -56,28 +101,26 @@ int server_run(const char *port)
         close(server_fd);
         return -1;
     }
-    for (;;) {
+    g_listen_fd = server_fd;
+    install_signal_handlers();
+    while (g_running) {
         int client_fd = accept(server_fd, NULL, NULL);
 
+        if (!g_running)
+            break;
         if (client_fd < 0) {
+            if (errno == EBADF || errno == EINVAL)
+                break;
             perror("accept");
             continue;
         }
-        connection_task *task = malloc(sizeof(*task));
-
-        if (!task) {
-            close(client_fd);
-            continue;
-        }
-        task->fd = client_fd;
-        pthread_t tid;
-
-        if (pthread_create(&tid, NULL, handle_connection, task) != 0) {
-            perror("pthread_create");
-            close(client_fd);
-            free(task);
-            continue;
-        }
-        pthread_detach(tid);
+        spawn_connection_thread(client_fd);
     }
+    if (g_listen_fd >= 0) {
+        close(g_listen_fd);
+        g_listen_fd = -1;
+    }
+    printf("Shutting down\n");
+    fflush(stdout);
+    return 0;
 }

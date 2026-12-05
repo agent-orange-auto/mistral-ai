@@ -20,5 +20,5 @@ int main(int argc, char **argv)
     }
     printf("Listening on port %s\n", port);
     fflush(stdout);
-    return server_run(port) == 0 ? 0 : 1;
+    return server_run(port);
 }

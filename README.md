@@ -41,3 +41,7 @@ make clean      # remove build artifacts
 The server listens on the configured port. Each accepted connection is
 handed to its own detached thread, which currently prints a
 `Connection from <ip>:<port>` message and closes the socket.
+
+Pressing Ctrl-C (SIGINT) or sending SIGTERM stops the accept loop,
+closes the listening socket, prints `Shutting down`, and exits with
+status 0.
